@@ -10,6 +10,7 @@ Claude Code sessions come from ~/.claude/sessions; every other tool is found by 
 AI_TOOLS ("Label=regex" lines, from variables.sh) against process command lines, so those
 rows only know pid, cwd, age and (for ollama) the model.
 Claude needs-action flags come from FLAG_DIR (written by ~/.claude/sketchybar-claude-update.sh);
+loops (/loop, /bv-loop) from LOOP_DIR (written by ~/.claude/sketchybar-claude-loops.py);
 model/context from /tmp/claude-sl/<sessionId>.json (written by the statusline script),
 falling back to the tail of the session transcript.
 """
@@ -26,6 +27,8 @@ HOME = os.path.expanduser("~")
 FLAG_DIR = os.environ.get("AI_FLAG_DIR", "/tmp/claude-needs-action.d")
 SL_DIR = os.environ.get("AI_SL_DIR", "/tmp/claude-sl")
 PS = os.environ.get("AI_PS", "/bin/ps")
+LOOP_DIR = os.environ.get("AI_LOOP_DIR", "/tmp/claude-loops.d")
+LOOP_GRACE = 180  # same as plugins/ai.sh: an idle session this many seconds past its wakeup is no longer looping
 
 HOSTS = [  # (substring of executable path, display name)
     ("iTerm", "iTerm"), ("Visual Studio Code", "VS Code"), ("Code Helper", "VS Code"),
@@ -182,6 +185,31 @@ def fmt_age(seconds):
     return "%dd%dh" % (s // 86400, s % 86400 // 3600)
 
 
+def loop_cells(sid, busy, now):
+    """Live loops of a session -> list of cells: "done[/max] next" for self-paced loops, "cron" for cron jobs."""
+    cells = []
+    paths = [os.path.join(LOOP_DIR, sid + ".json")] + sorted(glob.glob(os.path.join(LOOP_DIR, sid + ".cron-*.json")))
+    for path in paths:
+        try:
+            with open(path) as f:
+                d = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if d.get("mode") != "dynamic":
+            cells.append("cron")
+            continue
+        left = (d.get("next_at") or 0) - now
+        if left < 0 and busy:
+            when = "run"
+        elif left < -LOOP_GRACE:
+            continue
+        else:
+            when = fmt_age(left) if left >= 60 else "due"
+        count = str(d.get("done") or 0) + ("/%d" % d["max"] if d.get("max") else "")
+        cells.append("%s %s" % (count, when))
+    return cells
+
+
 def natural(text):
     """Natural sort key: digit runs compare as numbers, text case-insensitively (never plain lexicographic)."""
     return [(0, int(t), "") if t.isdigit() else (1, 0, t.casefold()) for t in re.split(r"(\d+)", text) if t]
@@ -235,7 +263,7 @@ def process_rows(tools, procs, now):
             "pid": pid, "sid": "p%d" % pid, "cwd": cwd, "status": "running", "needs": False,
             "branch": trunc(git_branch(cwd) if os.path.isdir(cwd) else "-", 24),
             "model": model, "ctx": "-", "ctx_num": -1.0,
-            "age_s": age_s, "age": fmt_age(age_s), "idle_s": age_s, "idle": "-",
+            "age_s": age_s, "age": fmt_age(age_s), "idle_s": age_s, "idle": "-", "loops": 0, "loop": "-",
         })
     return rows
 
@@ -271,6 +299,9 @@ def main():
         })
         rows[-1]["age"] = fmt_age(rows[-1]["age_s"])
         rows[-1]["idle"] = fmt_age(rows[-1]["idle_s"])
+        loops = loop_cells(sid, rows[-1]["status"] == "busy", now)
+        rows[-1]["loops"] = len(loops)
+        rows[-1]["loop"] = trunc(", ".join(loops), 24) or "-"
     rows += process_rows(parse_tools(os.environ.get("AI_TOOLS", "")), procs, now)
     # Order from AI_SORT_BY / AI_SORT_DIR (variables.sh); invalid values fall back to idle asc
     sort_by = os.environ.get("AI_SORT_BY", "idle").lower()
@@ -278,20 +309,22 @@ def main():
               reverse=os.environ.get("AI_SORT_DIR", "asc").lower() == "desc")
 
     w = lambda key, title: max([len(title)] + [len(r[key]) for r in rows])
-    tw, hw, nw, bw, mw = (w("tool", "TOOL"), w("host", "APP"), w("name", "SESSION"),
-                          w("branch", "BRANCH"), w("model", "MODEL"))
-    fmt = "%s  %-*s  %-*s  %-*s  %-*s  %-*s  %5s  %6s  %6s  %6s"
-    header = fmt % ("·", tw, "TOOL", hw, "APP", nw, "SESSION", bw, "BRANCH", mw, "MODEL", "CTX", "AGE", "IDLE", "PID")  # visible first char: sketchybar measures a label with leading whitespace too narrow, clipping its end
+    tw, hw, nw, bw, mw, lw = (w("tool", "TOOL"), w("host", "APP"), w("name", "SESSION"),
+                              w("branch", "BRANCH"), w("model", "MODEL"), w("loop", "LOOP"))
+    fmt = "%s  %-*s  %-*s  %-*s  %-*s  %-*s  %5s  %6s  %6s  %-*s  %6s"
+    header = fmt % ("·", tw, "TOOL", hw, "APP", nw, "SESSION", bw, "BRANCH", mw, "MODEL", "CTX", "AGE", "IDLE", lw, "LOOP", "PID")  # visible first char: sketchybar measures a label with leading whitespace too narrow, clipping its end
     print("H\t" + header)
     for r in rows:
         icon = ICON_TERMINAL if r["host"] not in HOST_ICONS and r["host"] != "unknown" else HOST_ICONS.get(r["host"], ICON_UNKNOWN)
         label = fmt % (icon, tw, r["tool"], hw, r["host"], nw, r["name"], bw, r["branch"], mw, r["model"],
-                       r["ctx"], r["age"], r["idle"], r["pid"])
+                       r["ctx"], r["age"], r["idle"], lw, r["loop"], r["pid"])
         print("\t".join(["R", str(r["pid"]), r["sid"], r["status"], "1" if r["needs"] else "0",
                          r["cwd"], label]))
     busy = sum(r["status"] == "busy" for r in rows)
     waiting = sum(r["needs"] for r in rows)
-    print("F\t%d sessions  ·  %d busy  ·  %d idle  ·  %d waiting" % (len(rows), busy, len(rows) - busy, waiting))
+    loops = sum(r["loops"] for r in rows)
+    print("F\t%d sessions  ·  %d busy  ·  %d idle  ·  %d waiting" % (len(rows), busy, len(rows) - busy, waiting)
+          + ("  ·  %d loop%s" % (loops, "" if loops == 1 else "s") if loops else ""))
 
 
 if __name__ == "__main__":

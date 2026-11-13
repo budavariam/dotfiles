@@ -7,6 +7,8 @@ PLUGIN_DIR="${PLUGIN_DIR:-$HOME/.config/sketchybar/plugins}"
 export AI_SORT_BY AI_SORT_DIR
 FLAG_DIR="${FLAG_DIR:-/tmp/claude-needs-action.d}"  # Claude Code per-session flags, see ~/.claude/sketchybar-claude-update.sh
 POPUP_FLAG="${POPUP_FLAG:-/tmp/ai-popup-open}"    # exists while the dropdown is open
+LOOP_DIR="${LOOP_DIR:-/tmp/claude-loops.d}"      # Claude Code loop state, see ~/.claude/sketchybar-claude-loops.py
+LOOP_GRACE=180  # an idle session whose wakeup is this many seconds overdue is no longer looping
 SIG_FILE="/tmp/ai-sessions-sig"
 PY=/opt/homebrew/bin/python3  # pyenv/xcode shims take 150ms-1.5s to start, Homebrew's ~30ms
 [ -x "$PY" ] || PY=python3
@@ -24,6 +26,7 @@ WHITE=0xaaffffff
 ICON_BUSY=$(printf '\357\204\220')  # fa-spinner
 ICON_IDLE=$(printf '\357\204\221')  # fa-circle
 ICON_WAIT=$(printf '\357\201\261')  # fa-warning
+ICON_LOOP=$(printf '\357\200\241')  # fa-refresh
 FONT_NF="JetBrainsMono Nerd Font Mono"
 FONT_SIZE=11.0
 
@@ -107,6 +110,8 @@ fi
 session_count=0
 busy_count=0
 needs_action=0
+loop_count=0
+now=$(date +%s)
 for f in ~/.claude/sessions/*.json; do
   [ -f "$f" ] || continue
   pid=${f##*/}; pid=${pid%.json}
@@ -114,7 +119,18 @@ for f in ~/.claude/sessions/*.json; do
   session_count=$((session_count + 1))
   sid=$(grep -o '"sessionId":"[^"]*"' "$f" | cut -d'"' -f4)
   [ -n "$sid" ] && [ -e "$FLAG_DIR/$sid" ] && needs_action=1
-  grep -q '"status":"busy"' "$f" && busy_count=$((busy_count + 1))
+  busy=0
+  grep -q '"status":"busy"' "$f" && busy=1 && busy_count=$((busy_count + 1))
+  [ -n "$sid" ] || continue
+  for lf in "$LOOP_DIR/$sid.json" "$LOOP_DIR/$sid".cron-*.json; do
+    [ -f "$lf" ] || continue
+    # A dynamic loop whose wakeup never came (stopped without the tool, interrupted) stops counting once overdue
+    if [ "$busy" = "0" ] && grep -q '"mode":"dynamic"' "$lf"; then
+      next=$(grep -o '"next_at":[0-9]*' "$lf" | cut -d: -f2)
+      [ -n "$next" ] && [ $((next + LOOP_GRACE)) -lt "$now" ] && continue
+    fi
+    loop_count=$((loop_count + 1))
+  done
 done
 
 # Other AI tools: one ps+awk pass over the AI_TOOLS patterns, ignoring a process whose parent matches the same tool
@@ -127,7 +143,7 @@ other_count=$(/bin/ps -axo pid=,ppid=,args= | /usr/bin/awk '
 session_count=$((session_count + other_count))
 
 if [ "$session_count" = "0" ]; then
-  rm -rf "$FLAG_DIR" "$POPUP_FLAG"
+  rm -rf "$FLAG_DIR" "$POPUP_FLAG" "$LOOP_DIR"
   $SB --set "$ITEM" drawing=off popup.drawing=off
   exit 0
 fi
@@ -147,6 +163,8 @@ else
   ICON_COLOR=$ORANGE
   LABEL_COLOR=$WHITE
 fi
+# Running loops: " <refresh icon>N" after the count
+[ "$loop_count" -gt 0 ] && LABEL="$LABEL $ICON_LOOP$loop_count"
 
 $SB --set "$ITEM" \
   drawing=on \

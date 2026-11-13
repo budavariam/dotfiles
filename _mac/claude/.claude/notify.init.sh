@@ -58,6 +58,21 @@ UPDATED=$(jq --arg clear "$CLEAR_ON_STOP_CMD" --arg refresh "$REFRESH_CMD" '
 ' "$SETTINGS")
 echo "$UPDATED" > "$SETTINGS"
 
+# Add loop tracking hooks (/loop, /bv-loop): scheduling tools write per-session state, SessionEnd removes it
+LOOPS_CMD="/opt/homebrew/bin/python3 -I $DIR/sketchybar-claude-loops.py"
+UPDATED=$(jq --arg cmd "$LOOPS_CMD" '
+  def has_loops: map(select(any(.hooks[]?; .command | contains("sketchybar-claude-loops.py")))) | length > 0;
+  (if (.hooks.PostToolUse // []) | has_loops
+   then .
+   else .hooks.PostToolUse = ((.hooks.PostToolUse // []) + [{"matcher": "ScheduleWakeup|CronCreate|CronDelete", "hooks": [{"type": "command", "command": $cmd}]}])
+   end)
+  | if (.hooks.SessionEnd // []) | has_loops
+    then .
+    else .hooks.SessionEnd = ((.hooks.SessionEnd // []) + [{"hooks": [{"type": "command", "command": $cmd}]}])
+    end
+' "$SETTINGS")
+echo "$UPDATED" > "$SETTINGS"
+
 echo "Notification hooks configured in $SETTINGS"
 echo ""
 echo "NOTE: If running inside tmux, terminal-notifier requires reattach-to-user-namespace to reach"

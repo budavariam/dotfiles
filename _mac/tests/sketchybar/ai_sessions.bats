@@ -9,6 +9,7 @@ setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
   export AI_FLAG_DIR="$BATS_TEST_TMPDIR/flags"
   export AI_SL_DIR="$BATS_TEST_TMPDIR/sl"
+  export AI_LOOP_DIR="$BATS_TEST_TMPDIR/loops"
   mkdir -p "$HOME/.claude/sessions" "$AI_FLAG_DIR" "$AI_SL_DIR"
   # Fake ps: process tables come from fixtures, never the real process list
   export PS_COMM="$BATS_TEST_TMPDIR/ps-comm" PS_ARGS="$BATS_TEST_TMPDIR/ps-args"
@@ -269,4 +270,50 @@ ps_args() { printf '%s %s %s %s\n' "$1" "$2" "$3" "${*:4}" >> "$PS_ARGS"; }
   ps_args 4242 1 2-03:00:00 sleep 3571
   AI_TOOLS='Fake=sleep 3571' run_plugin
   [[ "$(col R 7)" == *"2d3h"* ]]
+}
+
+# add_loop <sessionId> <file suffix> <json>
+add_loop() { mkdir -p "$AI_LOOP_DIR"; printf '%s' "$3" > "$AI_LOOP_DIR/$1$2"; }
+in_s() { echo $(( $(date +%s) + $1 )); }
+
+@test "LOOP column: dash without loops, no loop count in the footer" {
+  add_session sid-1
+  run_plugin
+  [[ "$(col H 2)" == *"IDLE"*"LOOP"*"PID" ]]
+  [[ "$(col F 2)" != *loop* ]]
+}
+
+@test "LOOP column: done/max and time to the next wakeup" {
+  add_session sid-1
+  add_loop sid-1 .json "{\"mode\":\"dynamic\",\"done\":3,\"max\":10,\"next_at\":$(in_s 250)}"
+  run_plugin
+  [[ "$(col R 7)" == *"3/10 4m"* ]]
+  [[ "$(col F 2)" == *"1 loop" ]]
+}
+
+@test "LOOP column: uncapped loop shows only done; a cron job shows cron" {
+  add_session sid-1
+  add_loop sid-1 .json "{\"mode\":\"dynamic\",\"done\":2,\"max\":null,\"next_at\":$(in_s 90)}"
+  add_loop sid-1 .cron-j1.json '{"mode":"cron","next_at":null}'
+  run_plugin
+  [[ "$(col R 7)" == *"2 1m, cron"* ]]
+  [[ "$(col F 2)" == *"2 loops" ]]
+}
+
+@test "LOOP column: overdue wakeup is run while busy, dropped once idle" {
+  add_session sid-1 "" busy
+  add_loop sid-1 .json "{\"mode\":\"dynamic\",\"done\":1,\"max\":5,\"next_at\":$(in_s -600)}"
+  run_plugin
+  [[ "$(col R 7)" == *"1/5 run"* ]]
+  add_session sid-2
+  add_loop sid-2 .json "{\"mode\":\"dynamic\",\"done\":1,\"next_at\":$(in_s -600)}"
+  run_plugin
+  [[ "$(col F 2)" == *"1 loop" ]]
+}
+
+@test "LOOP column: wakeup under a minute away is due" {
+  add_session sid-1
+  add_loop sid-1 .json "{\"mode\":\"dynamic\",\"done\":4,\"next_at\":$(in_s 20)}"
+  run_plugin
+  [[ "$(col R 7)" == *"4 due"* ]]
 }

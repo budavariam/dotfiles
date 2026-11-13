@@ -61,3 +61,16 @@ JSON
   hooks PreToolUse | grep -qF keep-pre
   hooks PostToolUse | grep -qF keep-post
 }
+
+@test "loop tracking: scheduling tools on PostToolUse and SessionEnd run the loops hook" {
+  bash "$DIR/notify.init.sh"
+  hooks PostToolUse | grep -E '^ScheduleWakeup\|CronCreate\|CronDelete	.*python3 -I .*/sketchybar-claude-loops\.py$'
+  hooks SessionEnd | grep -E 'python3 -I .*/sketchybar-claude-loops\.py$'
+}
+
+@test "loop tracking: an existing loops hook is not added twice" {
+  bash "$DIR/notify.init.sh"
+  bash "$DIR/notify.init.sh"
+  [ "$(hooks PostToolUse | grep -c sketchybar-claude-loops.py)" -eq 1 ]
+  [ "$(hooks SessionEnd | grep -c sketchybar-claude-loops.py)" -eq 1 ]
+}

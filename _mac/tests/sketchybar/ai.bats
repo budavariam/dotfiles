@@ -9,6 +9,7 @@ setup() {
   export HOME="$BATS_TEST_TMPDIR/home"
   export FLAG_DIR="$BATS_TEST_TMPDIR/flags"
   export POPUP_FLAG="$BATS_TEST_TMPDIR/popup-open"
+  export LOOP_DIR="$BATS_TEST_TMPDIR/loops"
   export SB_LOG="$BATS_TEST_TMPDIR/sb.log"
   export SB="$BATS_TEST_TMPDIR/sketchybar-stub"
   mkdir -p "$HOME/.config/sketchybar" "$HOME/.claude/sessions" "$FLAG_DIR"
@@ -87,4 +88,59 @@ run_plugin() { sh "$PLUGIN"; }
   touch "$FLAG_DIR/sid-b"
   run_plugin
   grep -q 'label=1/2!' "$SB_LOG"
+}
+
+# add_loop <sessionId> <file suffix> <json>: a loop state file as written by sketchybar-claude-loops.py
+add_loop() { mkdir -p "$LOOP_DIR"; printf '%s' "$3" > "$LOOP_DIR/$1$2"; }
+LOOP_ICON=$(printf '\357\200\241')
+
+@test "no loops: label has no loop suffix" {
+  add_session idle s1
+  run_plugin
+  grep -q 'label=0/1 ' "$SB_LOG"
+  ! grep -q "$LOOP_ICON" "$SB_LOG"
+}
+
+@test "live loops of live sessions are counted after the label" {
+  add_session idle s1
+  add_session busy s2
+  add_loop s1 .json "{\"mode\":\"dynamic\",\"next_at\":$(( $(date +%s) + 120 ))}"
+  add_loop s2 .cron-j1.json '{"mode":"cron","next_at":1}'
+  run_plugin
+  grep -q "label=1/2 ${LOOP_ICON}2" "$SB_LOG"
+}
+
+@test "an overdue dynamic loop of an idle session is not counted" {
+  add_session idle s1
+  add_loop s1 .json "{\"mode\":\"dynamic\",\"next_at\":$(( $(date +%s) - 600 ))}"
+  run_plugin
+  ! grep -q "$LOOP_ICON" "$SB_LOG"
+}
+
+@test "an overdue dynamic loop of a busy session is running, so it counts" {
+  add_session busy s1
+  add_loop s1 .json "{\"mode\":\"dynamic\",\"next_at\":$(( $(date +%s) - 600 ))}"
+  run_plugin
+  grep -q "label=1/1 ${LOOP_ICON}1" "$SB_LOG"
+}
+
+@test "loops of dead sessions are ignored" {
+  add_session idle s1
+  add_loop gone .json "{\"mode\":\"dynamic\",\"next_at\":$(( $(date +%s) + 120 ))}"
+  run_plugin
+  ! grep -q "$LOOP_ICON" "$SB_LOG"
+}
+
+@test "loop suffix follows the waiting marker" {
+  add_session idle s1
+  : > "$FLAG_DIR/s1"
+  add_loop s1 .json "{\"mode\":\"dynamic\",\"next_at\":$(( $(date +%s) + 120 ))}"
+  run_plugin
+  grep -q "label=0/1! ${LOOP_ICON}1" "$SB_LOG"
+}
+
+@test "no sessions removes the loop state dir" {
+  add_loop s1 .json '{"mode":"dynamic"}'
+  run_plugin
+  [ ! -e "$LOOP_DIR" ]
 }
