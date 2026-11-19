@@ -232,7 +232,7 @@ For each task in order, skipping `done`/`dropped` and tasks whose dependencies a
 - Main thread per task: re-run only the task's verification plus the project's fast checks (lint/typecheck); run the full test suite once, at the end. Review the diff once (staged, by path) instead of per criterion. Commit, set `done`.
 - LOG.md: one line per task (commit, files, result). No narration; reports are the status table plus exceptions.
 - Don't re-read files you just wrote or specs already in context. Don't print command output unless it failed.
-- Checkpoint after every task: BACKLOG.md and LOG.md current and the commit made, so a limit hit between tasks loses nothing. If you start a task and can't finish it, leave it `in-progress` with a LOG.md note saying what is left; `/backlog resume` (or `/backlog lean`) continues from there.
+- Checkpoint after every task: BACKLOG.md and LOG.md current and the commit made, so a limit hit between tasks loses nothing. If you start a task and can't finish it, leave it `in-progress` with a LOG.md note saying what is left; `/backlog resume` (or `/backlog lean`) continues from there. When a run ends early (context or usage limit) with tasks left, make the last line `stopped: <done>/<total> done, remaining: T-xx, T-yy; /backlog resume continues` and put the same line at the end of LOG.md.
 - Still never mark a task `done` without its verification run and passed; anything skipped goes under "Not verified" in the final audit.
 
 Context hygiene: if the context becomes large mid-run, finish the current task fully, make sure BACKLOG.md and LOG.md are current, tell the user to run `/compact` or start a fresh session and invoke `/backlog` to resume. All state is on disk.

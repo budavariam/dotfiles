@@ -12,6 +12,7 @@
 
 - Existing projects: follow their stack, conventions, and tooling. Don't retrofit anything from "Defaults for New Projects" (Docker, Makefile, i18n, Tailwind, linters, version pins) unprompted; suggest it in one line instead.
 - Do what was asked. Minimal diffs; match surrounding style, naming, and comment density. Mention adjacent issues, don't fix them.
+- Ambiguous UI request: before coding, state in 2-3 lines your interpretation, the exact component/file you'll change, and which behaviors you'll make configurable, then continue in the same turn. Never stop for an answer unless the active mode asks questions (e.g. `/backlog` CLARIFY); in `oneshot`/`yolo`/`claude -p` runs, record the assumption (LOG.md in backlog runs) and proceed.
 - Accessibility matters: semantic HTML, labels, keyboard navigation, focus states, contrast, ARIA only when needed.
 - Dark mode supported, but the user chooses: light / dark / system (default system, persist the choice).
 - Report outcomes to users with toast messages (success and error); no silent failures.

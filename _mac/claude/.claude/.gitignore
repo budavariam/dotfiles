@@ -7,3 +7,4 @@ history.jsonl
 !skills/*/
 skills/sensitive-*/
 .last-cleanup
+!hooks/

@@ -267,6 +267,9 @@ function tclaude() { _tclaude_run claude "$@"; }
 # ntclaude — claude in a new tmux session named claude-YYYYMMDD_HHMM
 function ntclaude() { _tclaude_run "claude-$(date +%Y%m%d_%H%M)" "$@"; }
 
+# claudepr — fix unresolved review comments on the current PR, one commit each
+alias claudepr='claude -p "Read unresolved review comments on the current PR with gh, fix each in a separate commit (no amend/force-push), run the gate, and report CI status" --allowedTools "Bash,Read,Edit"'
+
 HISTSIZE=10000000
 SAVEHIST=10000000
 
