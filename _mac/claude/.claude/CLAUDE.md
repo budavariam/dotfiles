@@ -49,6 +49,8 @@ Use the current stable release of every dependency: check the registry (`npm vie
 - One logical change per commit; default to ONE clean commit per request. Multiple fixes: one branch, one commit per fix, when asked.
 - Review feedback: amend/squash into the original commit, no fixup commits.
 - Before committing, diff the staged changes and strip local-only debug artifacts (e.g. `tags: ['asd']`, console.log, temporary flags).
+- Make sure the local commit is correct before pushing (diff, checks, message).
+- Never amend/squash and force-push a commit that has already been pushed, even if another rule says to amend or keep it to one commit. Add a new commit instead, unless I explicitly ask for the amend + force push. Check with `git branch -r --contains <sha>` or `git status -sb`.
 
 ## Verification
 

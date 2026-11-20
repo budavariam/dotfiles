@@ -31,6 +31,11 @@ else
   behind=$(git -C "$cwd" --no-optional-locks rev-list HEAD..@{upstream} --count 2>/dev/null)
   [ -n "$behind" ] && [ "$behind" -gt 0 ] && git_indicators="${git_indicators} ${C_ORANGE}↓${behind}${C_RESET}"
   [ -n "$ahead"  ] && [ "$ahead"  -gt 0 ] && git_indicators="${git_indicators} ${C_LIMEGREEN}↑${ahead}${C_RESET}"
+  # Local-only marker: no upstream and no same-named remote branch (nothing shown once pushed)
+  if ! git -C "$cwd" --no-optional-locks rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1 \
+    && [ -z "$(git -C "$cwd" --no-optional-locks for-each-ref --count=1 --format=x "refs/remotes/*/${git_branch}" 2>/dev/null)" ]; then
+    git_indicators="${git_indicators} ${C_RED}⌂local${C_RESET}"
+  fi
   git_section="git:${C_TURQUOISE}${git_branch}${C_RESET}${git_indicators}"
 fi
 

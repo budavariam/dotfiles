@@ -279,12 +279,20 @@ setup_rates() {
   sb_has "--set currency_gbp label=500 icon.color=0xaaffffff"
 }
 
-@test "exchange: mouse.clicked opens the MNB page without needing key file, cache or bar" {
+@test "exchange: mouse.clicked opens the popup (history cached, MNB link row) without key file or rates cache" {
   rm "$CONFIG_DIR/plugins/sensitive-exchange-rate.sh"
+  export POPUP_FLAG="$BATS_TEST_TMPDIR/popup-flag"
+  export CACHE_DIR="$BATS_TEST_TMPDIR/cache"; mkdir -p "$CACHE_DIR"
+  printf '{"rates":{"2026-11-10":{"HUF":400,"USD":2,"GBP":0.8},"2026-11-11":{"HUF":404,"USD":2,"GBP":0.8},"2026-11-12":{"HUF":396,"USD":2,"GBP":0.8}}}' > "$CACHE_DIR/history_$(date +%Y%m%d).json"
   SENDER=mouse.clicked exchange
   [ "$status" -eq 0 ]
-  [ "$(calls open)" = "https://www.mnb.hu/arfolyamok" ]
-  [ ! -s "$SB_LOG" ]
+  sb_has "currency.row.EUR"
+  sb_has "currency.row.link"
+  sb_has "--set currency_item popup.drawing=on"
+  [ -e "$POPUP_FLAG" ]
+  SENDER=toggle_currency_popup exchange
+  sb_has "--set currency_item popup.drawing=off"
+  [ ! -e "$POPUP_FLAG" ]
 }
 
 @test "exchange: mouse.entered refreshes the display" {

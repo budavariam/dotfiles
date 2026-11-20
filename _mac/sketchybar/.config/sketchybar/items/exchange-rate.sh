@@ -25,6 +25,8 @@ cnf_currency_gbp=(
 cnf_currency_item=(
      label.drawing=off
      icon.drawing=off
+     popup.align=left
+     popup.y_offset=4
 )
 cnf_currency_bracket=(
      icon=""
@@ -53,5 +55,7 @@ sketchybar \
      --subscribe currency_euro mouse.clicked \
      --subscribe currency_usd mouse.clicked \
      --subscribe currency_gbp mouse.clicked \
-     --subscribe b_currency mouse.clicked mouse.entered \
+     --add event toggle_currency_popup \
+     --subscribe currency_item toggle_currency_popup \
+     --subscribe b_currency mouse.entered \
      --subscribe b_currency system_woke

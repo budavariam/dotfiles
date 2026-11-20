@@ -1,5 +1,8 @@
 settings.json
 stats-cache.json
+playwright-mcp.json
+policy-limits.json
+remote-settings.json
 history.jsonl
 **/
 !commands/
@@ -8,3 +11,4 @@ history.jsonl
 skills/sensitive-*/
 .last-cleanup
 !hooks/
+daemon*

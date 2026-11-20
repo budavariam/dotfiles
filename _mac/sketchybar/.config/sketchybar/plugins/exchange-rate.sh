@@ -1,7 +1,77 @@
 #!/bin/bash
 
-if [[ "$SENDER" == "mouse.clicked" ]]; then
-    open "https://www.mnb.hu/arfolyamok"
+CACHE_DIR="${CACHE_DIR:-/tmp/sketchybar_currency}"
+POPUP_ITEM="currency_item"
+POPUP_FLAG="${POPUP_FLAG:-/tmp/currency-popup-open}" # exists while the popup is open
+HISTORY_DAYS=14  # calendar days fetched; ECB publishes business days only, the last 7 points are plotted
+MNB_URL="https://www.mnb.hu/arfolyamok"
+FONT_NF="JetBrainsMono Nerd Font Mono:Regular:12.0"
+DIM=0xff7f849c
+
+# Daily EUR-based ECB reference rates (frankfurter.dev, no key), cached per day.
+# Falls back to the newest cached history if the fetch fails. Prints the file path.
+fetch_history() {
+    local file="$CACHE_DIR/history_$(date +%Y%m%d).json" tmp
+    if [ ! -s "$file" ]; then
+        mkdir -p "$CACHE_DIR"
+        tmp=$(curl -s -m 10 "https://api.frankfurter.dev/v1/$(date -v-${HISTORY_DAYS}d +%F)..?base=EUR&symbols=HUF,USD,GBP")
+        if echo "$tmp" | jq -e '.rates | length > 1' >/dev/null 2>&1; then
+            echo "$tmp" > "$file"
+            find "$CACHE_DIR" -name "history_*.json" -mtime +7 -delete
+        else
+            file=$(ls -t "$CACHE_DIR"/history_*.json 2>/dev/null | head -n 1)
+        fi
+    fi
+    echo "$file"
+}
+
+# sparkline <history file> <EUR|USD|GBP>: "<bars>\t<last>\t<change % over the window>" in HUF per unit
+sparkline() {
+    jq -r --arg c "$2" '.rates | to_entries | sort_by(.key) | .[-7:] | .[] | .value.HUF / (if $c == "EUR" then 1 else .value[$c] end)' "$1" |
+        awk '{ v[NR] = $1; if (NR == 1 || $1 < mn) mn = $1; if (NR == 1 || $1 > mx) mx = $1 }
+             END { split("▁ ▂ ▃ ▄ ▅ ▆ ▇ █", b, " ")
+                   for (i = 1; i <= NR; i++) s = s b[(mx == mn) ? 4 : int((v[i] - mn) / (mx - mn) * 7) + 1]
+                   printf "%s\t%.1f\t%+.1f\n", s, v[NR], (v[NR] - v[1]) / v[1] * 100 }'
+}
+
+row() { # row <name> <label> <color> [click_script]
+    set -- --add item "currency.row.$1" "popup.$POPUP_ITEM" \
+        --set "currency.row.$1" label="$2" label.color="$3" label.font="$FONT_NF" \
+        icon.drawing=off label.padding_left=8 label.padding_right=8 background.drawing=off
+    [ -n "$4" ] && set -- "$@" click_script="$4"
+    sketchybar "$@"
+}
+
+build_popup() {
+    local file cur line spark last pct color
+    file=$(fetch_history)
+    sketchybar --remove '/currency\.row\..*/'
+    if [ -z "$file" ] || ! jq -e . "$file" >/dev/null 2>&1; then
+        row err "No history available" "$RED_POPUP"
+    else
+        row head "HUF · last 7 days (ECB)" "$DIM"
+        for cur in EUR USD GBP; do
+            line=$(sparkline "$file" "$cur")
+            IFS=$'\t' read -r spark last pct <<< "$line"
+            color=0xaaffffff
+            case "$pct" in -0.0) ;; -*) color=0xff9ece6a ;; +0.0) ;; +*) color=0xfff7768e ;; esac
+            row "$cur" "$(printf '%s %s %7s %s%%' "$cur" "$spark" "$last" "$pct")" "$color"
+        done
+    fi
+    row link "Open MNB rates ↗" 0xff7aa2f7 "open '$MNB_URL'; rm -f '$POPUP_FLAG'; sketchybar --set $POPUP_ITEM popup.drawing=off"
+}
+
+# Click on a rate or the hotkey event (aerospace alt-equal) toggles the popup
+if [[ "$SENDER" == "mouse.clicked" || "$SENDER" == "toggle_currency_popup" ]]; then
+    RED_POPUP=0xffdc3545
+    if [ -e "$POPUP_FLAG" ]; then
+        rm -f "$POPUP_FLAG"
+        sketchybar --set "$POPUP_ITEM" popup.drawing=off
+    else
+        touch "$POPUP_FLAG"
+        build_popup
+        sketchybar --set "$POPUP_ITEM" popup.drawing=on
+    fi
     exit 0
 fi
 
@@ -14,7 +84,6 @@ else
 fi
 
 # Configuration
-CACHE_DIR="${CACHE_DIR:-/tmp/sketchybar_currency}"
 CACHE_FILE="$CACHE_DIR/rates_$(date +%Y%m%d).json"
 # PREVIOUS_FILE="$CACHE_DIR/rates_$(date -v-1d +%Y%m%d).json"
 #API_KEY_EXCHANGE_RATE="YOUR_API_KEY_HERE"  # load from file

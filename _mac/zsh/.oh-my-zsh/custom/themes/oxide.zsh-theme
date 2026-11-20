@@ -58,7 +58,7 @@ zstyle ':vcs_info:*' stagedstr      "${FMT_STAGED}"
 zstyle ':vcs_info:*' actionformats  "${FMT_VCS_STATUS} ${FMT_ACTION}"
 zstyle ':vcs_info:*' formats        "${FMT_VCS_STATUS}"
 zstyle ':vcs_info:*' nvcsformats    ""
-zstyle ':vcs_info:git*+set-message:*' hooks git-untracked git-remote-status
+zstyle ':vcs_info:git*+set-message:*' hooks git-untracked git-remote-status git-local-only
 
 # Check for untracked files.
 +vi-git-untracked() {
@@ -75,6 +75,15 @@ zstyle ':vcs_info:git*+set-message:*' hooks git-untracked git-remote-status
     behind=$(git rev-list HEAD..@{upstream} --count 2>/dev/null)
     [[ -n "$behind" && "$behind" -gt 0 ]] && hook_com[misc]+=" %{$oxide_orange%}↓${behind}%{$oxide_reset_color%}"
     [[ -n "$ahead"  && "$ahead"  -gt 0 ]] && hook_com[misc]+=" %{$oxide_limegreen%}↑${ahead}%{$oxide_reset_color%}"
+}
+
+# Mark branches that exist only locally (no upstream, no same-named remote branch). Nothing shown once pushed.
++vi-git-local-only() {
+    local branch=${hook_com[branch]}
+    [[ -z "$branch" || "$branch" == HEAD ]] && return
+    git rev-parse --verify --quiet '@{upstream}' &>/dev/null && return
+    [[ -n $(git for-each-ref --count=1 --format=x "refs/remotes/*/${branch}" 2>/dev/null) ]] && return
+    hook_com[misc]+=" %{$oxide_red%}⌂local%{$oxide_reset_color%}"
 }
 
 # Executed before each prompt.
